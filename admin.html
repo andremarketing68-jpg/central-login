@@ -171,6 +171,21 @@
     <div id="t-versoes"></div>
   </section>
 
+  <section id="sec-portais" class="so-admin">
+    <h2>🟢 Robô por site <span style="font-size:12px;font-weight:400;color:#999">faz o robô aparecer em verde no portal certo</span></h2>
+    <div style="color:#aaa;font-size:13px;margin-bottom:10px">
+      Digite o <b>começo do endereço</b> do portal (pode colar o link inteiro) e escolha o robô.
+      A partir daí, sempre que alguém abrir a Central nesse site, esse robô aparece destacado em verde.
+    </div>
+    <div class="novo" style="align-items:center">
+      <input id="pr-frag" placeholder="endereço do site, ex.: saw.trixti.com.br" style="flex:1;min-width:220px">
+      <input id="pr-robo" list="pr-robos-lista" placeholder="nome do robô" style="min-width:200px">
+      <datalist id="pr-robos-lista"></datalist>
+      <button onclick="adicionarPortalRobo()">＋ Adicionar</button>
+    </div>
+    <div id="t-portais" style="margin-top:10px"></div>
+  </section>
+
   <section id="sec-editor" class="so-admin">
     <h2>🛠️ Editor de robôs <button class="mini sec" onclick="abrirEditor()">Abrir a versão de Teste em uso</button></h2>
     <div id="ed-info" style="color:#aaa;font-size:13px">Aqui você muda o nome ou o código de um robô, cria um robô novo ou apaga um, sem mexer no arquivo inteiro.
@@ -266,7 +281,7 @@ async function carregar() {
     mostrarEconomia();
     mostrarProblemas();
     await carregarUsuarios();
-    if (perfil.admin) carregarVersoes();
+    if (perfil.admin) { carregarVersoes(); carregarPortaisRobo(); }
   } catch (e) {
     aviso(e.message, true);
     if (/sessão|login|expirou|administrador/i.test(e.message)) setTimeout(() => location.href = 'index.html', 1500);
@@ -484,6 +499,47 @@ function juntarRobos() {
   let suf = ED.sufixo;
   ED.renomes.forEach(([a, b]) => { suf = suf.split("'" + a + "'").join("'" + b + "'"); });   // listas internas da Central usam o nome
   return ED.prefixo + '\n' + ED.robos.map(r => `        "${r.nome}": () => {\n${r.corpo}\n        }`).join(',\n') + suf;
+}
+async function carregarPortaisRobo() {
+  // preenche a lista de nomes de robôs (do código em produção; se não der, do de teste)
+  try {
+    let r = null;
+    for (const canal of ['producao', 'teste']) {
+      try { r = await window.centralRpc('admin_obter_codigo', { ...base(), p_canal: canal, p_versao: null }); if (r && r.codigo) break; } catch (e) {}
+    }
+    if (r && r.codigo) {
+      const nomes = separarRobos(r.codigo).robos.map(x => x.nome);
+      $('pr-robos-lista').innerHTML = nomes.map(n => `<option value="${esc(n)}">`).join('');
+    }
+  } catch (e) {}
+  // lista as regras já cadastradas
+  try {
+    const d = await window.centralRpc('admin_listar_portais_robo', base());
+    const linhas = (d && d.lista) || [];
+    if (!linhas.length) { $('t-portais').innerHTML = '<div style="color:#888;font-size:13px">Nenhum site cadastrado ainda.</div>'; return; }
+    $('t-portais').innerHTML = tabela(linhas, [
+      { t: 'Começo do endereço', f: l => `<code>${esc(l.fragmento)}</code>` },
+      { t: 'Robô (verde)', k: 'robo' },
+      { t: 'Quem cadastrou', k: 'quem' },
+      { t: '', f: l => `<button class="mini perigo" onclick="removerPortalRobo(${l.id}, '${esc(l.fragmento)}')">Remover</button>` }]);
+  } catch (e) {
+    $('t-portais').innerHTML = `<div style="color:#c0392b;font-size:13px">${/portais_robo|schema cache|Could not find/i.test(e.message) ? 'Rode antes o ATUALIZAR-BANCO-V17.sql no Supabase.' : esc(e.message)}</div>`;
+  }
+}
+async function adicionarPortalRobo() {
+  const frag = $('pr-frag').value.trim(), robo = $('pr-robo').value.trim();
+  if (!frag || !robo) return aviso('Preencha o endereço e o robô.', true);
+  try {
+    const r = await window.centralRpc('admin_criar_portal_robo', { ...base(), p_fragmento: frag, p_robo: robo });
+    $('pr-frag').value = ''; $('pr-robo').value = '';
+    aviso('Pronto: "' + (r.fragmento || frag) + '" → ' + robo + '.');
+    carregarPortaisRobo();
+  } catch (e) { aviso(e.message, true); }
+}
+async function removerPortalRobo(id, frag) {
+  if (!confirm('Remover a regra de "' + frag + '"?')) return;
+  try { await window.centralRpc('admin_excluir_portal_robo', { ...base(), p_id: id }); aviso('Removido.'); carregarPortaisRobo(); }
+  catch (e) { aviso(e.message, true); }
 }
 async function abrirEditor() {
   if (ED.mexidos.size && !confirm('Você tem mudanças não salvas no editor. Abrir de novo e perder as mudanças?')) return;
