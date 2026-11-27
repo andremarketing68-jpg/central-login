@@ -220,6 +220,11 @@
         const rc = await window.centralRpc('obter_codigo', { p_token: dados.token, p_dispositivo: dados.dispositivo, p_canal: cfg.CANAL_PONTE || 'teste' });
         if (!rc.ok || !rc.codigo) throw new Error(rc.erro || 'código dos robôs indisponível');
         const codigo = rc.codigo;
+        // regras "Robô por site" do painel: o portal bloqueia internet, então esta janela baixa e manda junto (para o verde funcionar na ponte)
+        try {
+          const rp = await Promise.race([window.centralRpc('portais_robo_lista', { p_token: dados.token, p_dispositivo: dados.dispositivo }), new Promise((_, n) => setTimeout(() => n(new Error('tempo')), 2500))]);
+          dados.portais = (rp && rp.ok && rp.lista) ? rp.lista : [];
+        } catch (e) { dados.portais = []; }
         pedido.fonte.postMessage({ tipo: 'ponte-codigo', codigo, sessao: dados }, pedido.origem);
       } catch (e) {
         entregue = false;
